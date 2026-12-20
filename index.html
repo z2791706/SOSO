@@ -78,6 +78,9 @@ header{background:linear-gradient(180deg,#fbf7ed 0%,#e6dac1 100%);padding:6px 12
       <div class="rrow"><span>本城武將駐守</span><strong id="genCapInfo">2 / 20 名</strong></div>
       <div class="rrow"><span>民心 / 地窖保護</span><strong id="moraleVal">70 / 0%</strong></div>
       <div class="rrow"><span>開拓錦囊</span><strong style="color:#b45309" id="kitInfo">0 個</strong></div>
+      <div class="rrow"><span>🔥烽火相望</span><strong style="color:#b91c1c" id="beaconInfo">0 個</strong> <button style="font-size:10px;padding:1px 5px;background:#b91c1c;color:#fff" onclick="useBeacon()">點燃</button></div>
+      <div id="beaconTimer" style="font-size:10px;color:#b91c1c;font-weight:bold"></div>
+      <div id="popLog" style="font-size:10px;color:var(--muted);margin-top:3px"></div>
       <div id="popLog" style="font-size:10px;color:var(--muted);margin-top:3px"></div>
     </div>
     <div class="card" id="bldCard"><h3>🏛️ 本城建築清單</h3>
@@ -114,16 +117,18 @@ header{background:linear-gradient(180deg,#fbf7ed 0%,#e6dac1 100%);padding:6px 12
   <div class="tgrid" id="tList"></div>
 </div></div>
 
-<div class="modal" id="gModal"><div class="mcard" style="width:440px">
+<div class="modal" id="gModal"><div class="mcard" style="width:450px">
   <h3 style="color:#9a3412">⚙️ GM 後台數值控制台 (帳號: WOWLL)</h3><br>
   每年秒數：<input id="gSec" type="number" value="60" style="width:80px"> ｜ 瘟疫機率%：<input id="gPlg" type="number" value="15" style="width:70px"><br><br>
   資源產出倍率：<input id="gProd" type="number" step="0.2" value="1" style="width:70px"> ｜ 戰利品倍率：<input id="gLoot" type="number" step="0.2" value="1" style="width:70px"><br><br>
-  <button style="background:#15803d;color:#fff;font-size:11px" onclick="S.food+=500;S.wood+=500;S.stone+=500;S.kits++;ui()">💰 +500全資源 & +1錦囊</button>
-  <button style="background:#1d4ed8;color:#fff;font-size:11px" onclick="if(S.buildQ)S.buildQ.rem=0.1;if(S.resQ)S.resQ.rem=0.1;document.getElementById('gModal').style.display='none';">⚡ 秒完建造/研發</button>
-  <button style="background:#7e22ce;color:#fff;font-size:11px" onclick="S.bag.push({slot:'weapon',name:'方天畫戟',bonus:45,lv:1,ref:0},{slot:'mount',name:'赤兔神駒',bonus:12,lv:1,ref:0});ui()">🗡️ 掉神兵坐騎</button><br>
+  <button style="background:#15803d;color:#fff;font-size:11px" onclick="S.food+=500;S.wood+=500;S.stone+=500;S.kits++;W.cities.at(0).kits=(W.cities.at(0).kits||0)+1;W.cities.at(0).beacons=(W.cities.at(0).beacons||0)+1;ui()">💰 +500資源 & 雙錦囊+1</button>
+  <button style="background:#1d4ed8;color:#fff;font-size:11px" onclick="if(S.buildQs)S.buildQs.forEach(function(q){q.rem=0.1;});if(S.resQ)S.resQ.rem=0.1;document.getElementById('gModal').style.display='none';">⚡ 秒完建造/研發</button>
+  <button style="background:#7e22ce;color:#fff;font-size:11px" onclick="S.bag.push({slot:'weapon',name:'方天畫戟',bonus:45,lv:1,ref:0},{slot:'mount',name:'赤兔神駒',bonus:12,lv:1,ref:0});ui()">🗡️ 掉神兵</button><br>
+  <button id="gmAutoBtn" style="background:#0284c7;color:#fff;font-size:11px;margin-top:6px;width:100%" onclick="toggleAutoFarm()">🤖 開啟 GM 自動掃蕩鄰近山寨 (500黃金/1小時)</button>
   <button style="background:#b91c1c;color:#fff;font-size:11px;margin-top:6px;width:100%" onclick="gmMaxAll()">👑 一鍵資源 / 建築Lv.10 / 29兵種全滿 (測試專用)</button><br><br>
   <button style="width:100%;background:#b45309;color:#fff" onclick="applyGM()">✅ 套用數值並儲存</button>
 </div></div>
+
 
 <div class="modal" id="bModal"><div class="mcard" style="width:430px">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h3 id="bTitle" style="color:#9a3412">🏰 建築資訊</h3><button onclick="document.getElementById('bModal').style.display='none'">關閉</button></div>
@@ -250,7 +255,7 @@ var T=new Array(
 // <!-- 5.6遊戲初始狀態與 29 兵種完整資料庫  上 -->
 
 // 7登入、世界初始化與左側介面刷新邏輯 下
-var W={cur:0,cities:new Array()};
+var W={cur:0,cities:new Array(),beaconRem:0,autoFarmRem:0};
 function save(s){
   if(W.cities&&W.cities.length)W.cities[W.cur]=S;
   localStorage.setItem('WOWLL_V31',JSON.stringify(W));
@@ -265,11 +270,17 @@ function start(isGM){
   document.getElementById('roleTag').textContent=isGM?'👑GM:WOWLL':(v||'無名君主');
   if(isGM)document.getElementById('gmBtn').style.display='inline-block';
   var sv=localStorage.getItem('WOWLL_V31')||localStorage.getItem('WOWLL_V22');
-  if(sv){try{var p=JSON.parse(sv);if(p.cities){W=p;S=W.cities.at(W.cur)||W.cities.at(0);}else{S=p;W={cur:0,cities:new Array(S)};}}catch(e){initWorld();W={cur:0,cities:new Array(S)};}}
-  else{initWorld();W={cur:0,cities:new Array(S)};}
+  if(sv){try{var p=JSON.parse(sv);if(p.cities){W=p;S=W.cities.at(W.cur)||W.cities.at(0);}else{S=p;W={cur:0,cities:new Array(S),beaconRem:0,autoFarmRem:0};}}catch(e){initWorld();W={cur:0,cities:new Array(S),beaconRem:0,autoFarmRem:0};}}
+  else{initWorld();W={cur:0,cities:new Array(S),beaconRem:0,autoFarmRem:0};}
   if(!S.cityName)S.cityName='主城·洛陽行轅';
   syncClassicData();expandMap99();
-  log('👋 歡迎進入《泡麵三國沙盒版 v3.1》！支援最多 11 座獨立城池、每城上限 20 名武將！');ui();
+  log('👋 歡迎進入《泡麵三國沙盒版 v3.2》！每城獨立 5 列隊、2 隊施工與『烽火相望』聯防已實裝！');ui();
+}
+function useBeacon(){
+  var root=W.cities.at(0)||S;
+  if((root.beacons||0)<1)return alert('持有【🔥 烽火相望】錦囊不足！（可至集市購買）');
+  root.beacons--;W.beaconRem=86400;
+  log('🔥 <strong>點燃【烽火相望】！</strong>未來 24 小時內任一城池發動進攻，其餘 2~11 城將自動派最優大軍聯合集火！');save(true);ui();
 }
 function switchCity(idx){
   if(!W.cities.at(idx))return;
@@ -286,6 +297,8 @@ function renameCity(){
 }
 function syncClassicData(){
   if(!S.titleRank)S.titleRank='白身村長'; if(!S.cityName)S.cityName='主城·洛陽行轅';
+  if(!S.buildQs)S.buildQs=S.buildQ?new Array(S.buildQ):new Array();
+  if(!S.buildSlots)S.buildSlots=2;
   var reqB=new Array(
     {name:'官府',cat:'核心資源',tp:'citadel',gx:0,gy:0,req:null},
     {name:'倉庫',cat:'核心資源',tp:'store',gx:-1.8,gy:-1.8,req:{tp:'citadel',lv:1,n:'官府 Lv.1'}},
@@ -325,7 +338,8 @@ function expandMap99(){
     else if(Math.abs(x)%8===0&&Math.abs(y)%8===0){tp='town';lv=30;name='縣城('+x+','+y+')';}
     else if(r<0.28){tp='bandit';lv=Math.min(90,Math.max(5,Math.round(dist*1.7+Math.random()*8)));name='Lv.'+lv+'山寨';}
     else if(r<0.33){tp='npc';lv=Math.min(80,Math.max(10,Math.round(dist*1.5)));name=npcNames.at(Math.floor(Math.random()*6))+'城池';}
-    mTiles.push({x:x,y:y,tp:tp,lv:lv,name:name,own:false,eTp:ePool.at(Math.floor(Math.random()*4)),scouted:false,cd:0});
+    var mHp=lv*25;
+    mTiles.push({x:x,y:y,tp:tp,lv:lv,name:name,own:false,eTp:ePool.at(Math.floor(Math.random()*4)),scouted:false,cd:0,hp:mHp,maxHp:mHp,burnRem:0});
   }
   S.tiles=mTiles;save(true);
 }
@@ -350,7 +364,7 @@ function initWorld(){
 function getSt(v){var w=v.eq.weapon?eqVal(v.eq.weapon):0,a=v.eq.armor?eqVal(v.eq.armor):0,m=v.eq.mount?eqVal(v.eq.mount):0;return {atk:v.atk+(v.lv-1)*8+w,def:v.def+(v.lv-1)*6+a,spd:v.spd+m};}
 function log(t){var b=document.getElementById('log');if(b)b.innerHTML='<div style="margin-bottom:3px;border-bottom:1px dashed #d6c7ab;padding-bottom:2px">'+t+'</div>'+b.innerHTML;}
 function ui(){
-  var isIn=(view==='in');
+  var isIn=(view==='in'), root=W.cities.at(0)||S;
   if(document.getElementById('bldCard'))document.getElementById('bldCard').style.display=isIn?'block':'none';
   if(document.getElementById('cityCnt'))document.getElementById('cityCnt').textContent=W.cities.length||1;
   if(document.getElementById('cityTitleBar'))document.getElementById('cityTitleBar').textContent='🏯 '+(S.cityName||'主城')+' ('+(S.wx||0)+','+(S.wy||0)+')';
@@ -362,7 +376,8 @@ function ui(){
   document.getElementById('popTot').textContent=S.pop+' 人 / '+tot+' 兵';
   if(document.getElementById('genCapInfo'))document.getElementById('genCapInfo').textContent=gCnt+' / 20 名';
   document.getElementById('moraleVal').textContent=S.morale+' / 地窖'+Math.min(80,bLv('cellar')*12)+'%';
-  document.getElementById('kitInfo').textContent=(W.cities.at(0)?W.cities.at(0).kits:S.kits)+' 個';
+  document.getElementById('kitInfo').textContent=(root.kits||0)+' 個';
+  if(document.getElementById('beaconInfo'))document.getElementById('beaconInfo').textContent=(root.beacons||0)+' 個';
   var cap=getResCap(), fMult=1+bLv('mill')*0.15, wMult=1+bLv('lumber')*0.15, sMult=1+bLv('smelt')*0.15;
   var fBase=S.outFields.filter(function(x){return x.tp==='farm'&&x.lv>0;}).reduce(function(s,x){return s+Math.round(x.lv*28*(1+x.lv*0.08));},0);
   var wBase=S.outFields.filter(function(x){return x.tp==='wood'&&x.lv>0;}).reduce(function(s,x){return s+Math.round(x.lv*25*(1+x.lv*0.08));},0);
@@ -373,7 +388,9 @@ function ui(){
     '<span>🪵 木材 <strong>'+S.wood+'</strong>/'+cap+' (<span class="plus">+'+wIn+'</span>)</span>'+
     '<span>🪨 鐵礦 <strong>'+S.stone+'</strong>/'+cap+' (<span class="plus">+'+sIn+'</span>)</span>'+
     '<span>💰 黃金 <strong style="color:#b45309">'+(S.gold||0)+'</strong> 兩</span>';
-  document.getElementById('bldList').innerHTML='<div style="max-height:130px;overflow-y:auto">'+S.blds.map(function(b,idx){
+  var bTitle=document.getElementById('bldCard')?document.getElementById('bldCard').querySelector('h3'):null;
+  if(bTitle)bTitle.innerHTML='<span>🏛️ 施工隊 ('+(S.buildQs?S.buildQs.length:0)+'/'+(S.buildSlots||2)+')</span>'+((S.buildSlots||2)<3?'<button style="font-size:10px;padding:1px 5px;background:#b45309;color:#fff" onclick="buyBuildSlot()">+1隊(500金)</button>':'<span style="font-size:10px;color:#15803d">已滿3隊</span>');
+  document.getElementById('bldList').innerHTML='<div style="max-height:125px;overflow-y:auto">'+S.blds.map(function(b,idx){
     var st=b.lv===0?'<span style="color:#94a3b8">[平地]</span>':'<strong style="color:#15803d">Lv.'+b.lv+'</strong>';
     return '• <a href="javascript:void(0)" style="color:#3b2818;text-decoration:underline" onclick="openBld('+idx+')">'+b.name+'</a> '+st;
   }).join('<br>')+'</div>';
@@ -387,6 +404,7 @@ function ui(){
   }).join('');
   if(selVid)showDetail(selVid);
 }
+
 
 
 
@@ -415,15 +433,13 @@ function eqBadge(eq){
 }
 function renderMarchBox(){
   var tot=0;for(var k in S.troops)tot+=S.troops[k];
-  var maxM=Math.min(5,1+Math.floor(bLv('rally')/2));
-  if(document.getElementById('mCnt'))document.getElementById('mCnt').parentElement.innerHTML='🐎 本城軍情 (<span id="mCnt">'+S.marches.length+'</span>/'+maxM+')';
+  if(document.getElementById('mCnt'))document.getElementById('mCnt').parentElement.innerHTML='🐎 本城軍情 (<span id="mCnt">'+S.marches.length+'</span>/5)';
   var mHtml=S.marches.map(function(m){
     var stText=(m.dir==='go')?('<span style="color:#b45309">'+(m.isScout?'🔭 偵查':'⚔️ 進攻')+'</span> <a href="javascript:void(0)" style="color:#1d4ed8;text-decoration:underline" onclick="jumpTile('+m.tx+','+m.ty+')">('+m.tx+','+m.ty+')</a>'):('<span style="color:#15803d">🔄 回程['+(m.resultTag||'凱旋')+']</span>');
     return '• <strong>'+m.gn+'</strong> '+stText+' <strong>'+Math.max(0,Math.ceil(m.rem))+'s</strong>';
   }).join('<br>');
   if(document.getElementById('marchBox'))document.getElementById('marchBox').innerHTML='待命兵力: <strong>'+tot+'</strong> ｜ 裝備: <strong>'+S.bag.length+'件</strong><br>'+(mHtml||'目前無行軍部隊');
 }
-function focusP(id){selVid=id;var v=S.people.find(function(x){return x.id===id;});if(!v)return;swView('in');cam.x=0;cam.y=0;showDetail(id);ui();}
 function showDetail(id){
   var v=S.people.find(function(x){return x.id===id;});if(!v)return;
   document.getElementById('vCard').style.display='block';var st=getSt(v);
@@ -502,13 +518,23 @@ function openField(idx){
 }
 function upField(idx){var f=S.outFields.at(idx);if(!f||f.lv>=10)return;var w=(f.lv+1)*70,s=(f.lv+1)*50;if(S.wood<w||S.stone<s)return alert('資源不足！需要 🪵'+w+' 🪨'+s);S.wood-=w;S.stone-=s;f.lv++;document.getElementById('bModal').style.display='none';log('🌾 城外第 '+f.id+' 號資源田升級至 <strong>Lv.'+f.lv+'</strong>！');save(true);ui();}
 function convField(idx,tp){var f=S.outFields.at(idx);if(!f)return;if(S.wood<70||S.stone<50)return alert('開墾/改建需要 🪵 70 木材與 🪨 50 鐵礦！');S.wood-=70;S.stone-=50;f.tp=tp;f.lv=1;document.getElementById('bModal').style.display='none';log('🌱 城外第 '+f.id+' 號地已成功開墾為 Lv.1 資源田！');save(true);ui();}
+function buyBuildSlot(){
+  if((S.buildSlots||2)>=3)return alert('本城施工列隊已達最高 3 隊！');
+  if((S.gold||0)<500)return alert('黃金不足！永久擴充至 3 隊施工需要 500 兩黃金。');
+  if(!confirm('確定花費 500 兩黃金，將【'+S.cityName+'】的施工列隊永久擴充為 3 隊？'))return;
+  S.gold-=500;S.buildSlots=3;log('🔨 <strong>【'+S.cityName+'】</strong>花費 500 兩黃金，正式解鎖<strong>同時 3 隊建築施工</strong>！');save(true);ui();
+}
 function upgradeBld(idx){
-  var b=S.blds.at(idx);if(!b||b.lv>=10)return;if(S.buildQ)return alert('正在施工：【'+S.buildQ.name+'】剩餘 '+Math.ceil(S.buildQ.rem)+' 秒。');
+  var b=S.blds.at(idx);if(!b||b.lv>=10)return;
+  if(!S.buildQs)S.buildQs=new Array();
+  var maxS=S.buildSlots||2;
+  if(S.buildQs.length>=maxS)return alert('本城施工列隊已滿（'+S.buildQs.length+'/'+maxS+'隊）！'+(maxS<3?'可花費 500 黃金永久擴充至 3 隊！':''));
+  if(S.buildQs.some(function(q){return q.idx===idx;}))return alert('【'+b.name+'】已經在施工佇列中了！');
   if(b.lv===0 && b.req && bLv(b.req.tp)<b.req.lv)return alert('前置條件未達成：需先建造【'+b.req.n+'】！');
   if(b.tp!=='citadel'&&b.lv>=S.clv)return alert('請先將【官府】升至 Lv.'+(b.lv+1)+'！');
   var reqLv=b.lv+1,wCost=reqLv*100,sCost=reqLv*80;if(S.wood<wCost||S.stone<sCost)return alert('資源不足！需要 🪵'+wCost+' 🪨'+sCost);
-  S.wood-=wCost;S.stone-=sCost;var secNeed=Math.min(50,reqLv*10);S.buildQ={idx:idx,name:b.name+' ➔ Lv.'+reqLv,tot:secNeed,rem:secNeed};
-  document.getElementById('bModal').style.display='none';log('🔨 【'+b.name+'】破土動工，預計 '+secNeed+' 秒後完工！');save(true);ui();
+  S.wood-=wCost;S.stone-=sCost;var secNeed=Math.min(50,reqLv*10);S.buildQs.push({idx:idx,name:b.name+' ➔ Lv.'+reqLv,tot:secNeed,rem:secNeed});
+  document.getElementById('bModal').style.display='none';log('🔨 【'+b.name+'】加入施工隊列（'+S.buildQs.length+'/'+maxS+'），預計 '+secNeed+' 秒後完工！');save(true);ui();
 }
 function foundSubCity(tile){
   if(W.cities.length>=11)return alert('已達天下 11 座城池上限（1主城 + 10分城），無法再開拓！');
@@ -526,10 +552,11 @@ function foundSubCity(tile){
   var remT=200, movedT={};
   for(var tk in S.troops){if(remT<=0)break;var take=Math.min(S.troops[tk],remT);if(take>0){S.troops[tk]-=take;movedT[tk]=take;remT-=take;}}
   tile.own=true;tile.tp='subcity';tile.name=cName;
-  var newCity={cityName:cName,wx:tile.x,wy:tile.y,yr:S.yr,clv:0,kits:0,pop:200,morale:80,terr:185,regime:S.regime,titleRank:S.titleRank,food:600,wood:600,stone:600,gold:0,cfg:Object.assign({},S.cfg),troops:movedT,researched:Object.assign({},S.researched),buildQ:null,resQ:null,chests:new Array(),reports:new Array(),bag:new Array(),blds:new Array(),outFields:new Array(),people:movedGens,tiles:root.tiles,marches:new Array()};
+  var newCity={cityName:cName,wx:tile.x,wy:tile.y,yr:S.yr,clv:0,kits:0,pop:200,morale:80,terr:185,regime:S.regime,titleRank:S.titleRank,food:600,wood:600,stone:600,gold:0,buildSlots:2,buildQs:new Array(),cfg:Object.assign({},S.cfg),troops:movedT,researched:Object.assign({},S.researched),buildQ:null,resQ:null,chests:new Array(),reports:new Array(),bag:new Array(),blds:new Array(),outFields:new Array(),people:movedGens,tiles:root.tiles,marches:new Array()};
   W.cities.push(newCity);save(true);switchCity(W.cities.length-1);
   log('🚩 派遣 3 名武將、200 人民與 200 大軍建立全新獨立分城<strong>【'+cName+'】</strong>！一切從 Lv.0 荒蕪平地重新開拓！');
 }
+
 function addGen(){
   var gCnt=S.people.filter(function(p){return p.role==='general';}).length;
   if(gCnt>=20)return alert('本城駐守武將已達 20 名上限！請先在名錄點「🐎 調城」將武將轉移到分城，或開拓新分城。');
@@ -622,11 +649,34 @@ function calcPreview(){
   return {gen:gen,cap:cap,totCnt:totCnt,buffAtk:bAtk,buffDef:bDef,finalLoad:fLoad,totSec:totSec};
 }
 function confirmDispatch(){
-  var pv=calcPreview();if(!curTargetTile||pv.totCnt<=0)return alert('請調配出征兵力！');if(pv.totCnt>pv.cap||S.marches.length>=5)return alert('超出帶兵上限或行軍已滿！');
+  var pv=calcPreview();if(!curTargetTile||pv.totCnt<=0)return alert('請調配出征兵力！');if(pv.totCnt>pv.cap||S.marches.length>=5)return alert('超出帶兵上限或本城5隊行軍已滿！');
   var sq={};T.forEach(function(tr){var c=Number((document.getElementById('inp_'+tr.id)||{}).value)||0;if(c>0){S.troops[tr.id]-=c;sq[tr.id]=c;}});
   S.marches.push({gn:pv.gen.name,tx:curTargetTile.x,ty:curTargetTile.y,tot:pv.totSec,rem:pv.totSec,tile:curTargetTile,dir:'go',squad:sq,buffAtk:pv.buffAtk,buffDef:pv.buffDef,maxLoad:pv.finalLoad,resultTag:'',loot:null});
-  document.getElementById('dModal').style.display='none';log('🐎 <strong>'+pv.gen.name+'</strong> 統率 '+pv.totCnt+' 名大軍出發前往 ('+curTargetTile.x+','+curTargetTile.y+')！');ui();
+  document.getElementById('dModal').style.display='none';log('🐎 <strong>【'+S.cityName+'】'+pv.gen.name+'</strong> 統率 '+pv.totCnt+' 大軍出征 ('+curTargetTile.x+','+curTargetTile.y+')！');
+  if((W.beaconRem||0)>0 && W.cities.length>1){
+    W.cities.forEach(function(c,ci){
+      if(ci===W.cur || (c.marches&&c.marches.length>=5))return;
+      var gen=c.people.find(function(p){return p.role==='general'&&!(c.marches||[]).some(function(m){return m.gn===p.name;});});
+      if(!gen)return;
+      var cap=30+gen.lv*25, list=T.filter(function(tr){return (c.troops[tr.id]||0)>0;});
+      if(!list.length)return;
+      var sup=list.filter(function(tr){return tr.cat==='修女系';}), dps=list.filter(function(tr){return tr.cat!=='修女系';}).sort(function(a,b){return (b.a+b.l)-(a.a+a.l);});
+      var sN=Math.floor(cap*0.18), rS=sN, sq2={}, cnt2=0, load2=0, sup2=0;
+      sup.forEach(function(tr){var tk=Math.min(c.troops[tr.id],rS);if(tk>0){c.troops[tr.id]-=tk;sq2[tr.id]=tk;rS-=tk;cnt2+=tk;load2+=tk*tr.l;sup2+=tk;}});
+      var rD=cap-(sN-rS);
+      dps.forEach(function(tr){var tk=Math.min(c.troops[tr.id],rD);if(tk>0){c.troops[tr.id]-=tk;sq2[tr.id]=(sq2[tr.id]||0)+tk;rD-=tk;cnt2+=tk;load2+=tk*tr.l;}});
+      if(cnt2>0){
+        var dist=Math.max(1,Math.abs(curTargetTile.x-(c.wx||0))+Math.abs(curTargetTile.y-(c.wy||0))), sec2=dist*8;
+        var sR=sup2/cnt2, bA=sR>=0.15?1.2:(sR>=0.08?1.1:1.0), bD=sR>=0.15?25:(sR>=0.08?12:0), bL=sR>=0.2?1.2:1.0;
+        if(!c.marches)c.marches=new Array();
+        c.marches.push({gn:gen.name,tx:curTargetTile.x,ty:curTargetTile.y,tot:sec2,rem:sec2,tile:curTargetTile,dir:'go',squad:sq2,buffAtk:bA,buffDef:bD,maxLoad:Math.round(load2*bL),resultTag:'',loot:null});
+        log('🔥 <strong>[烽火相望聯軍]</strong> 分城【'+c.cityName+'】主帥 <strong>'+gen.name+'</strong> 自動率領 '+cnt2+' 最優精銳響應集火！');
+      }
+    });
+  }
+  save(true);ui();
 }
+
 function openForge(){
   if(!S.elems)S.elems={weapon:10,armor:10,mount:10};
   var modal=document.getElementById('fModal');
@@ -668,7 +718,7 @@ function openMarket(){
   if(!S.chests)S.chests=new Array();if(!S.auctions)S.auctions=new Array();if(S.gold===undefined)S.gold=100;document.getElementById('goldVal').textContent=S.gold;
   document.getElementById('chestList').innerHTML=S.chests.length?S.chests.map(function(c,i){return '<div style="border-bottom:1px solid #1e293b;padding:5px 0"><strong>🎁 '+c.name+'</strong><br><button style="background:#3b82f6;color:#fff;font-size:10px;margin-top:3px" onclick="openChest('+i+')">🗝️ 開箱拿寶物</button> <button style="background:#eab308;color:#000;font-size:10px;margin-top:3px" onclick="sellChest('+i+')">💰 賣出 (+'+c.val+'黃金)</button></div>';}).join(''):'<p style="color:#94a3b8;margin-top:6px">倉庫無寶箱</p>';
   var aucHtml=S.auctions.map(function(a,ai){return '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding:3px 0"><span>'+eqBadge(a.eq)+'</span><div><button style="background:#38bdf8;color:#000;font-size:10px" onclick="buyAuction('+ai+')">'+a.price+'兩成交</button> <button style="background:#475569;color:#fff;font-size:10px" onclick="cancelAuction('+ai+')">下架</button></div></div>';}).join('');
-  var items=new Array({n:'🌾 糧食補給包 (+500)',cost:50,fn:'S.food+=500'},{n:'🪵 木材資源包 (+500)',cost:50,fn:'S.wood+=500'},{n:'🪨 石料資源包 (+500)',cost:50,fn:'S.stone+=500'},{n:'⚡ 魯班加速令 (秒完)',cost:120,fn:'if(S.buildQ)S.buildQ.rem=0.1;if(S.resQ)S.resQ.rem=0.1'},{n:'🚩 珍稀開拓錦囊 (+1)',cost:400,fn:'S.kits+=1'});
+  var items=new Array({n:'🌾 糧食補給包 (+500)',cost:50,fn:'S.food+=500'},{n:'🪵 木材資源包 (+500)',cost:50,fn:'S.wood+=500'},{n:'🪨 鐵礦資源包 (+500)',cost:50,fn:'S.stone+=500'},{n:'⚡ 魯班加速令 (秒完)',cost:120,fn:'if(S.buildQs)S.buildQs.forEach(function(q){q.rem=0.1;});if(S.resQ)S.resQ.rem=0.1'},{n:'🚩 開拓錦囊 (+1)',cost:400,fn:'W.cities.at(0).kits=(W.cities.at(0).kits||0)+1;S.kits=W.cities.at(0).kits'},{n:'🔥 烽火相望錦囊 (+1)',cost:350,fn:'W.cities.at(0).beacons=(W.cities.at(0).beacons||0)+1'});
   document.getElementById('shopList').innerHTML='<strong style="color:#38bdf8">🏛️ 自由定價拍賣行</strong><div style="margin:4px 0 8px">'+(aucHtml||'<span style="color:#64748b">無上架物品(可至鍛造屋上架)</span>')+'</div>'+items.map(function(it){return '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding:3px 0"><span>'+it.n+'</span><button style="background:#10b981;color:#000;font-size:10px" onclick="buyShop('+it.cost+',\''+it.fn.replace(/'/g,"\\'")+'\',\''+it.n+'\')">'+it.cost+'兩買</button></div>';}).join('');
   document.getElementById('mModal').style.display='flex';
 }
@@ -709,12 +759,18 @@ function openReports(){
   modal.style.display='flex';
 }
 function calcBattle(m){
-  if(!S.chests)S.chests=new Array();if(!S.reports)S.reports=new Array();var gen=S.people.find(function(p){return p.name===m.gn;})||S.people.at(0),gst=gen?getSt(gen):{atk:30,def:25,spd:12},lv=(m.tile&&m.tile.lv)?m.tile.lv:1;
-  if(m.tile&&((m.tile.cd&&m.tile.cd>0)||m.tile.own)){m.resultTag='撲空';S.reports.unshift('⚠️【友軍捷足先登・全軍折返】'+m.gn+' 抵達 ('+m.tx+','+m.ty+')，目標已被攻克！');save(true);renderMarchBox();openReports();return;}
-  var eTp=(m.tile&&m.tile.eTp)?m.tile.eTp:'cav',eAtk=lv*38,ePdef=lv*32,eMdef=lv*18,smithMult=1+bLv('smith')*0.04,myDmg=gst.atk*2.5*(m.buffAtk||1)*smithMult,note='',sq=m.squad||S.troops;
+  if(!S.chests)S.chests=new Array();if(!S.reports)S.reports=new Array();
+  var gen=S.people.find(function(p){return p.name===m.gn;})||S.people.at(0),gst=gen?getSt(gen):{atk:30,def:25,spd:12},lv=(m.tile&&m.tile.lv)?m.tile.lv:1;
+  if(m.tile&&((m.tile.cd&&m.tile.cd>0)||m.tile.own)){m.resultTag='撲空';S.reports.unshift('⚠️【友軍捷足先登・全軍折返】'+m.gn+' 抵達 ('+m.tx+','+m.ty+')，目標已被攻克！');save(true);renderMarchBox();return;}
+  if(m.tile&&(!m.tile.maxHp||m.tile.maxHp<=0)){m.tile.maxHp=lv*25;m.tile.hp=m.tile.maxHp;}
+  var curHp=m.tile?m.tile.hp:lv*25, maxHp=m.tile?m.tile.maxHp:lv*25, hpRatio=Math.max(0.1,curHp/Math.max(1,maxHp));
+  var eAtk=Math.round(lv*38*hpRatio),ePdef=Math.round(lv*32*hpRatio),eMdef=Math.round(lv*18*hpRatio),smithMult=1+bLv('smith')*0.04,myDmg=gst.atk*2.5*(m.buffAtk||1)*smithMult,note='',sq=m.squad||S.troops,eTp=(m.tile&&m.tile.eTp)?m.tile.eTp:'cav';
   for(var k in sq){var cnt=sq[k];if(cnt<=0)continue;var db=T.find(function(x){return x.id===k;});if(!db)continue;var isMag=(db.cat==='修女系'||db.id==='c3f'||db.id==='w3b'),defV=isMag?eMdef:ePdef,mult=1;if(db.cat==='弓兵系'&&eTp==='fly'){mult=1.5;note='🏹弓兵剋空騎';}if(isMag&&eTp==='heavy'){mult=1.45;note='🔮法術剋重甲';}if(db.cat==='戰士系'&&eTp==='cav'){mult=1.35;note='🛡️步兵剋騎兵';}if(db.cat==='騎兵系'&&eTp==='arch'){mult=1.35;note='🐎騎兵剋弓兵';}myDmg+=cnt*Math.max(5,(db.a*mult*(m.buffAtk||1)*smithMult)-(defV*0.35));}
-  var ePower=(eAtk*3+ePdef+eMdef),isWin=myDmg>=ePower,capRes=Math.min(Math.round(lv*140*(S.cfg.loot||1)),Math.floor((m.maxLoad||300)/3)),dropChest=null,relMsg='';
+  var ePower=Math.max(20,(eAtk*3+ePdef+eMdef)), killTroops=Math.min(curHp,Math.max(1,Math.round(maxHp*(myDmg/ePower)*0.85)));
+  if(m.tile){m.tile.hp=Math.max(0,curHp-killTroops);if(m.tile.hp>0)m.tile.burnRem=300;}
+  var isWin=(!m.tile || m.tile.hp<=0 || myDmg>=ePower), capRes=Math.min(Math.round(lv*140*(S.cfg.loot||1)),Math.floor((m.maxLoad||300)/3)),dropChest=null,relMsg='';
   if(isWin){
+    if(m.tile){m.tile.hp=0;m.tile.burnRem=0;}
     m.resultTag='大勝';if(gen)gen.lv++;
     if(m.tile&&m.tile.tp==='bandit'){m.tile.cd=45;var cLv=Math.min(5,Math.max(1,Math.ceil(lv/18))),cNames=new Array('','一級木製寶箱','二級精鐵寶箱','三級秘銀寶箱','四級紫金寶箱','五級傳說龍紋箱');if(Math.random()<0.7)dropChest={lv:cLv,name:cNames.at(cLv),val:cLv*80};}
     else if(m.tile){
@@ -723,15 +779,16 @@ function calcBattle(m){
       if(tMap[m.tile.tp]){S.titleRank=tMap[m.tile.tp];relMsg+=' 晉封官職【'+S.titleRank+'】！';}
       if(m.tile.tp==='state'||m.tile.tp==='famous'){var relics=new Array({slot:'weapon',name:'傳國玉璽·帝王劍',bonus:120,lv:1,ref:3},{slot:'armor',name:'山河社稷圖鎧',bonus:110,lv:1,ref:3},{slot:'mount',name:'汗血天龍駒',bonus:30,lv:1,ref:3});var rPick=Object.assign({},relics.at(Math.floor(Math.random()*3)));S.bag.push(rPick);relMsg+=' 奪得全服唯一名器【'+rPick.name+'】！';showRewardPopup(m.tile.name,rPick);}
     }
-    m.loot={f:capRes,w:capRes,st:capRes,chest:dropChest};log('📣 <strong>【全軍大捷】</strong>'+m.gn+' 攻克 '+(m.tile?m.tile.name:'據點')+'！搶回糧木鐵各 '+capRes+relMsg);
+    m.loot={f:capRes,w:capRes,st:capRes,chest:dropChest};log('📣 <strong>【全軍大捷】</strong>'+m.gn+' 殲滅 '+(m.tile?m.tile.name:'據點')+'！搶回糧木鐵各 '+capRes+relMsg);
   }else{
-    m.resultTag='戰敗';var healRate=Math.min(0.6,bLv('clinic')*0.1);
-    for(var k2 in sq){if(sq[k2]>0){var lost=sq[k2]-Math.floor(sq[k2]*0.7);sq[k2]=Math.floor(sq[k2]*0.7)+Math.round(lost*healRate);}}
-    log('🔥 <strong>【勝敗乃兵家常事】</strong>'+m.gn+' 撤退，醫舍救回 '+Math.round(healRate*100)+'% 傷兵！');
+    m.resultTag='重創敵軍';var healRate=Math.min(0.6,bLv('clinic')*0.1);
+    for(var k2 in sq){if(sq[k2]>0){var lost=sq[k2]-Math.floor(sq[k2]*0.75);sq[k2]=Math.floor(sq[k2]*0.75)+Math.round(lost*healRate);}}
+    log('🔥 <strong>【攻打削弱・據點冒火】</strong>'+m.gn+' 擊殺敵軍 '+killTroops+' 兵（剩 '+m.tile.hp+'/'+maxHp+'），目標進入 5 分鐘冒火破防狀態無法修復！');
   }
-  S.reports.unshift(isWin?('📣【全軍凱旋・大獲全勝！】'+m.gn+' 攻打 ('+m.tx+','+m.ty+') '+(m.tile?m.tile.name:'')+'\n• 發揮：'+(note||'正面碾壓')+' ｜ 主帥晉升 Lv.'+(gen?gen.lv:1)+relMsg+'\n• 輸出：'+Math.round(myDmg)+' vs 防線 '+ePower+' ｜ 掠奪糧木鐵各 '+capRes+(dropChest?' ＋ 【'+dropChest.name+'】':'')):('🔥【勝敗乃兵家常事・切勿氣餒！】'+m.gn+' 攻打 ('+m.tx+','+m.ty+') '+(m.tile?m.tile.name:'')+'\n• 戰況：輸出 '+Math.round(myDmg)+' 略遜防線 '+ePower+'（醫舍已自動治療救回部分傷兵！）'));
-  save(true);renderMarchBox();openReports();
+  S.reports.unshift(isWin?('📣【全軍凱旋・大獲全勝！】'+m.gn+' 攻克 ('+m.tx+','+m.ty+') '+(m.tile?m.tile.name:'')+'\n• 戰果：'+(note||'正面碾壓')+' ｜ 擊殺敵軍 '+killTroops+' ｜ 主帥晉升 Lv.'+(gen?gen.lv:1)+relMsg+'\n• 戰利品：糧木鐵各 '+capRes+(dropChest?' ＋ 【'+dropChest.name+'】':'')):('🔥【激戰削弱・敵寨冒火破防！】'+m.gn+' 強攻 ('+m.tx+','+m.ty+') '+(m.tile?m.tile.name:'')+'\n• 戰況：擊殺敵軍 '+killTroops+' 兵（殘餘 '+m.tile.hp+'/'+maxHp+'），未來 5 分鐘內處於冒火狀態無法修復，快派聯軍收割！'));
+  save(true);renderMarchBox();
 }
+
 function talk(){var inp=document.getElementById('cmd'),v=inp.value.trim();if(!v)return;inp.value='';log('🗣️ <strong>指令：「'+v+'」</strong>');if(v.indexOf('祈福')>-1){prayTemple();return;}if(v.indexOf('共產')>-1){S.regime='集體公社體制';S.morale=Math.min(100,S.morale+8);log('🚩 政體演變為<strong>【集體公社體制】</strong>！');}else if(v.indexOf('議會')>-1){S.regime='議會內閣制';S.morale=Math.min(100,S.morale+6);log('🏛️ 政體演變為<strong>【議會內閣制】</strong>！');}else{var spk=S.people.at(Math.floor(Math.random()*S.people.length));if(spk)spk.sp=v.slice(0,10);log('💬 村民熱烈議論「'+v+'」！');}ui();}
 function nextYr(){S.yr++;sec=0;var cap=getResCap(),b=S.food>30?2+Math.floor(Math.random()*3):0,mig=S.morale>=65?1:S.morale<35?-2:0,dNat=Math.random()<0.35?1:0,dPlg=Math.random()*100<S.cfg.plg?Math.max(0,Math.ceil(S.pop*0.1)-bLv('clinic')):0,net=b+mig-dNat-dPlg;S.pop=Math.max(5,S.pop+net);S.people.forEach(function(p){p.age++;});S.food=Math.min(cap,S.food+40);S.wood=Math.min(cap,S.wood+30);S.stone=Math.min(cap,S.stone+25);document.getElementById('popLog').innerHTML='出生 +'+b+' ｜ 遷徙 '+(mig>=0?'+'+mig:mig)+' ｜ 意外 -'+dNat+' ｜ 瘟疫 -'+dPlg;log('📅 <strong>第 '+S.yr+' 年結算</strong>：人口淨變化 '+(net>=0?'+'+net:net));save(true);ui();}
 
@@ -740,8 +797,14 @@ function nextYr(){S.yr++;sec=0;var cap=getResCap(),b=S.food>30?2+Math.floor(Math
 
 // 12GM 後台、雙保險存檔與滑鼠點擊操作 下
 function openGM(){document.getElementById('gSec').value=S.cfg.sec;document.getElementById('gPlg').value=S.cfg.plg;document.getElementById('gProd').value=S.cfg.prod;document.getElementById('gLoot').value=S.cfg.loot;document.getElementById('gModal').style.display='flex';}
+function toggleAutoFarm(){
+  if((W.autoFarmRem||0)>0){W.autoFarmRem=0;log('⏹️ <strong>[GM 託管]</strong> 已手動停止自動掃蕩鄰近山寨。');save(true);ui();return;}
+  if((S.gold||0)<500)return alert('黃金不足！開啟 GM 自動掃蕩鄰近山寨（1小時）需要 500 兩黃金。');
+  S.gold-=500;W.autoFarmRem=3600;document.getElementById('gModal').style.display='none';
+  log('🤖 <strong>[GM 自動掃蕩啟動]</strong> 花費 500 黃金開啟 1 小時全自動派兵掃蕩鄰近山寨！');save(true);ui();
+}
 function applyGM(){S.cfg.sec=Number(document.getElementById('gSec').value)||60;S.cfg.plg=Number(document.getElementById('gPlg').value)||0;S.cfg.prod=Number(document.getElementById('gProd').value)||1;S.cfg.loot=Number(document.getElementById('gLoot').value)||1;document.getElementById('gModal').style.display='none';save(true);log('⚙️ <strong>[GM WOWLL]</strong> 已更新後台數值！');ui();}
-function gmMaxAll(){S.food=999999;S.wood=999999;S.stone=999999;S.gold=99999;S.pop=5000;S.morale=100;S.kits=10;if(W.cities.at(0))W.cities.at(0).kits=10;S.clv=10;S.terr=220;S.buildQ=null;S.resQ=null;S.blds.forEach(function(b){b.lv=10;});S.outFields.forEach(function(f,i){f.tp=i<5?'farm':i<9?'wood':'stone';f.lv=10;});if(!S.researched)S.researched={};T.forEach(function(t){S.researched[t.id]=true;S.troops[t.id]=80;});S.people.forEach(function(p){if(p.role==='general')p.lv=15;});if(!S.elems)S.elems={weapon:0,armor:0,mount:0};S.elems.weapon+=9999;S.elems.armor+=9999;S.elems.mount+=9999;S.bag.push({slot:'weapon',name:'方天畫戟(神話)',bonus:95,lv:100,ref:6},{slot:'armor',name:'九天玄龍甲(神話)',bonus:85,lv:100,ref:6},{slot:'mount',name:'赤兔神駒(神話)',bonus:25,lv:100,ref:6});document.getElementById('gModal').style.display='none';save(true);ui();log('👑 <strong>[GM WOWLL 終極測試模式]</strong> 已全數拉滿！');}
+function gmMaxAll(){S.food=999999;S.wood=999999;S.stone=999999;S.gold=99999;S.pop=5000;S.morale=100;S.kits=10;if(W.cities.at(0)){W.cities.at(0).kits=10;W.cities.at(0).beacons=10;}S.buildSlots=3;S.clv=10;S.terr=220;S.buildQs=new Array();S.resQ=null;S.blds.forEach(function(b){b.lv=10;});S.outFields.forEach(function(f,i){f.tp=i<5?'farm':i<9?'wood':'stone';f.lv=10;});if(!S.researched)S.researched={};T.forEach(function(t){S.researched[t.id]=true;S.troops[t.id]=80;});S.people.forEach(function(p){if(p.role==='general')p.lv=15;});if(!S.elems)S.elems={weapon:0,armor:0,mount:0};S.elems.weapon+=9999;S.elems.armor+=9999;S.elems.mount+=9999;S.bag.push({slot:'weapon',name:'方天畫戟(神話)',bonus:95,lv:100,ref:6},{slot:'armor',name:'九天玄龍甲(神話)',bonus:85,lv:100,ref:6},{slot:'mount',name:'赤兔神駒(神話)',bonus:25,lv:100,ref:6});document.getElementById('gModal').style.display='none';save(true);ui();log('👑 <strong>[GM WOWLL 終極測試模式]</strong> 已全數拉滿！');}
 function exportSave(){save(true);var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(new Array(JSON.stringify(W)),{type:'application/json'}));a.download='泡麵三國多城存檔_第'+S.yr+'年.json';a.click();}
 function importSave(e){var f=e.target.files.at(0);if(!f)return;var r=new FileReader();r.onload=function(ev){try{var p=JSON.parse(ev.target.result);if(p.cities){W=p;S=W.cities.at(W.cur)||W.cities.at(0);}else{S=p;W={cur:0,cities:new Array(S)};}syncClassicData();expandMap99();save(true);ui();log('📥 讀檔成功！');}catch(err){alert('格式錯誤！');}};r.readAsText(f);}
 function resetSave(){if(confirm('確定清除全部城池存檔、從 Lv.0 荒蕪平地重新開局？')){localStorage.removeItem('WOWLL_V31');localStorage.removeItem('WOWLL_V22');location.reload();}}
@@ -783,13 +846,32 @@ cv.ontouchend=function(e){if(!tMoved&&e.changedTouches.length===1)hitMap(e.chang
 // 12GM 後台、雙保險存檔與滑鼠點擊操作 上
 
 // 13計時器與古風飛簷城池美術渲染引擎 下
+function runAutoFarm(){
+  if((W.autoFarmRem||0)<=0||!W.cities||!W.cities.length)return;
+  W.cities.forEach(function(c){
+    if(!c.marches)c.marches=new Array();
+    if(c.marches.length>=5)return;
+    var gen=c.people.find(function(p){return p.role==='general'&&!c.marches.some(function(m){return m.gn===p.name;});});
+    if(!gen)return;
+    var cap=30+gen.lv*25, list=T.filter(function(tr){return (c.troops[tr.id]||0)>0;});
+    if(!list.length)return;
+    var cx=c.wx||0, cy=c.wy||0, targets=S.tiles.filter(function(t){return t.tp==='bandit'&&(!t.cd||t.cd<=0)&&t.hp>0;});
+    if(!targets.length)return;
+    targets.sort(function(a,b){return (Math.abs(a.x-cx)+Math.abs(a.y-cy))-(Math.abs(b.x-cx)+Math.abs(b.y-cy));});
+    var tg=targets.at(0), rem=cap, sq={}, cnt=0, load=0;
+    list.sort(function(a,b){return b.a-a.a;}).forEach(function(tr){var tk=Math.min(c.troops[tr.id],rem);if(tk>0){c.troops[tr.id]-=tk;sq[tr.id]=tk;rem-=tk;cnt+=tk;load+=tk*tr.l;}});
+    if(cnt>0){var dist=Math.max(1,Math.abs(tg.x-cx)+Math.abs(tg.y-cy)),tm=dist*7;c.marches.push({gn:gen.name,tx:tg.x,ty:tg.y,tot:tm,rem:tm,tile:tg,dir:'go',squad:sq,buffAtk:1.1,buffDef:10,maxLoad:load,resultTag:'',loot:null});}
+  });
+}
 setInterval(function(){
   if(paused||document.getElementById('login').style.display!=='none')return;
   sec+=0.2;if(sec>=S.cfg.sec)nextYr();document.getElementById('sec').textContent=Math.floor(sec)+'/'+S.cfg.sec+'s';document.getElementById('pbar').style.width=Math.min(100,(sec/S.cfg.sec)*100)+'%';
-  if(S.buildQ){S.buildQ.rem-=0.2;if(S.buildQ.rem<=0){var b=S.blds.at(S.buildQ.idx);b.lv++;if(b.tp==='citadel'){S.clv=b.lv;if(S.clv===5&&W.cities.at(0).kits===0){W.cities.at(0).kits++;S.kits=W.cities.at(0).kits;log('🎁 官府達 Lv.5！獲得首個【開拓錦囊】！');}}log('✅ 【'+b.name+'】建造升級至 Lv.'+b.lv+'！');S.buildQ=null;save(true);ui();}}
+  if((W.beaconRem||0)>0){W.beaconRem=Math.max(0,W.beaconRem-0.2);var bt=document.getElementById('beaconTimer');if(bt)bt.textContent='🔥 烽火聯軍生效中：剩 '+Math.ceil(W.beaconRem)+'s';}
+  if((W.autoFarmRem||0)>0){W.autoFarmRem=Math.max(0,W.autoFarmRem-0.2);if(Math.floor(sec*5)%25===0)runAutoFarm();}
+  if(S.buildQs&&S.buildQs.length){var nQ=new Array();S.buildQs.forEach(function(q){q.rem-=0.2;if(q.rem<=0){var b=S.blds.at(q.idx);b.lv++;if(b.tp==='citadel'){S.clv=b.lv;if(S.clv===5&&W.cities.at(0).kits===0){W.cities.at(0).kits++;S.kits=W.cities.at(0).kits;log('🎁 官府達 Lv.5！獲得首個【開拓錦囊】！');}}log('✅ 【'+b.name+'】建造升級至 Lv.'+b.lv+'！');save(true);ui();}else nQ.push(q);});S.buildQs=nQ;}
   if(S.resQ){S.resQ.rem-=0.2;if(S.resQ.rem<=0){S.researched[S.resQ.id]=true;log('✅ 科技【'+S.resQ.name+'】研發完成！');if(document.getElementById('tModal').style.display==='flex')openTroops();S.resQ=null;save(true);ui();}}
-  var qb=document.getElementById('queueBox');if(qb)qb.innerHTML=(S.buildQ?'🔨 施工：'+S.buildQ.name+' ('+Math.ceil(S.buildQ.rem)+'s)<br>':'')+(S.resQ?'🔬 研發：'+S.resQ.name+' ('+Math.ceil(S.resQ.rem)+'s)':'');
-  S.tiles.forEach(function(t){if(t.cd&&t.cd>0)t.cd=Math.max(0,t.cd-0.2);});
+  var qb=document.getElementById('queueBox');if(qb)qb.innerHTML=(S.buildQs||[]).map(function(q){return '🔨 '+q.name+' ('+Math.ceil(q.rem)+'s)';}).join('<br>')+(S.resQ?'<br>🔬 '+S.resQ.name+' ('+Math.ceil(S.resQ.rem)+'s)':'');
+  S.tiles.forEach(function(t){if(t.cd&&t.cd>0)t.cd=Math.max(0,t.cd-0.2);if(t.burnRem&&t.burnRem>0){t.burnRem=Math.max(0,t.burnRem-0.2);if(t.burnRem<=0&&t.hp>0&&t.hp<t.maxHp)t.hp=t.maxHp;}});
   var nextM=new Array();S.marches.forEach(function(m){
     if(!m)return;var sTot=Math.max(2,Number(m.tot)||10);m.tot=sTot;m.rem=(Number(m.rem)||0)-0.2;
     if(m.rem<=0){
@@ -798,6 +880,7 @@ setInterval(function(){
     }else nextM.push(m);
   });S.marches=nextM;renderMarchBox();
 },200);
+
 function drawPoly(pts,fill,stroke,lw){ctx.beginPath();ctx.moveTo(pts.at(0).x,pts.at(0).y);for(var i=1;i<pts.length;i++)ctx.lineTo(pts.at(i).x,pts.at(i).y);ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw||1.2;ctx.stroke();}}
 var RES_IMGS={farm:new Image(),wood:new Image(),stone:new Image()};
 RES_IMGS.farm.src='farm.png'; RES_IMGS.wood.src='wood.png'; RES_IMGS.stone.src='stone.png';
@@ -908,10 +991,6 @@ requestAnimationFrame(loop);
 
 
 
-// GM公告:測試中
-
-
-
 <!-- 
 📋 《亂世社會演化錄 v2.2》13 模組標準架構表
 
@@ -931,4 +1010,6 @@ requestAnimationFrame(loop);
 第 12 步	GM 後台、雙保險存檔與滑鼠點擊操作	GM 一鍵全滿 (gmMaxAll)、本機與 .json 檔讀寫、畫布縮放與點擊判斷
 第 13 步	計時器與古風飛簷城池美術渲染引擎	0.2 秒核心時鐘 (setInterval)、城內外古風建築與動態人物繪製 (loop)
  -->
+
+
 
